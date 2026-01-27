@@ -2,11 +2,13 @@ blueprint:
   name: 燈光變化控制比例裝置
   description: >
     當燈光狀態或亮度變化時：
-      • 關燈 → 窗簾全關 & 風扇關閉  
-      • 調整亮度 → 窗簾 & 風扇同步對應比例  
-    支援時間／星期條件、Global Condition 與可選通知
+      • 關燈 → 窗簾全關 & 風扇關閉
+      • 調整亮度 → 窗簾 & 風扇同步對應比例
+    支援時間／星期條件與 Global Conditions
   domain: automation
   author: WOOW TECH CO., LTD.
+  homeassistant:
+    min_version: "2024.6.0"
 
   input:
     # ─── 燈光設定 ─────────────────────────
@@ -83,36 +85,10 @@ blueprint:
           default: []
           selector: { condition: {} }
 
-    # ─── 通知設定 (選填) ──────────────────
-    notify_settings:
-      name: 通知設定 (選填)
-      icon: mdi:cellphone-message
-      collapsed: true
-      input:
-        send_notify:
-          name: 是否傳送通知
-          default: n
-          selector:
-            select:
-              options:
-                - { label: 是, value: y }
-                - { label: 否, value: n }
-        notify_title:
-          name: 通知標題 (留空自動產生)
-          default: ""
-          selector: { text: {} }
-        notify_message:
-          name: 通知內容 (留空自動產生，可寫 Jinja)
-          default: ""
-          selector: { text: {} }
-
 # ─── 變數 ────────────────────────────────
 variables:
-  _lights:      !input light_entities
-  _pcts:        !input pct_entities
-  _send_notify: !input send_notify
-  _title_in:    !input notify_title
-  _msg_in:      !input notify_message
+  _lights: !input light_entities
+  _pcts:   !input pct_entities
 
 # ─── 觸發：燈光狀態變化 ──────────────────
 trigger:
@@ -139,7 +115,6 @@ action:
       # brightness 可能為 None → default(0, true) 強制回傳 0，再轉 int
       _brightness: "{{ (trigger.to_state.attributes.brightness | default(0, true)) | int }}"
       _pct:        "{{ (_brightness / 255 * 100) | round(0) }}"
-      _when:       "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
       # 過濾出 cover.* 與 fan.* 清單
       _covers:     "{{ _pcts | select('match','^cover\\.') | list }}"
       _fans:       "{{ _pcts | select('match','^fan\\.')   | list }}"
@@ -149,48 +124,37 @@ action:
       - conditions:
           - "{{ _to == 'off' }}"
         sequence:
-          - service: cover.close_cover
-            target:
-              entity_id: "{{ _covers }}"
-          - service: fan.turn_off
-            target:
-              entity_id: "{{ _fans }}"
+          - if:
+              - "{{ _covers | length > 0 }}"
+            then:
+              - service: cover.close_cover
+                target:
+                  entity_id: "{{ _covers }}"
+          - if:
+              - "{{ _fans | length > 0 }}"
+            then:
+              - service: fan.turn_off
+                target:
+                  entity_id: "{{ _fans }}"
 
       - conditions:
           - "{{ _to == 'on' }}"
         sequence:
-          - service: cover.set_cover_position
-            data:
-              position: "{{ _pct }}"
-            target:
-              entity_id: "{{ _covers }}"
-          - service: fan.set_percentage
-            data:
-              percentage: "{{ _pct }}"
-            target:
-              entity_id: "{{ _fans }}"
-
-  # 3. 可選通知
-  - if: "{{ _send_notify == 'y' }}"
-    then:
-      - variables:
-          _title: >
-            {{ _title_in | default('裝置同步通知 – ' ~ _name, true) }}
-          _message: >
-            {% if _msg_in %}
-              {{ _msg_in }}
-            {% else %}
-              燈光「{{ _name }}」於 {{ _when }} 由「{{ _from }}」→「{{ _to }}」，裝置同步至 {{ _pct }}%
-            {% endif %}
-
-      - service: persistent_notification.create
-        data:
-          title: "{{ _title }}"
-          message: "{{ _message }}"
-
-      - service: notify.notify
-        data:
-          title: "{{ _title }}"
-          message: "{{ _message }}"
+          - if:
+              - "{{ _covers | length > 0 }}"
+            then:
+              - service: cover.set_cover_position
+                data:
+                  position: "{{ _pct }}"
+                target:
+                  entity_id: "{{ _covers }}"
+          - if:
+              - "{{ _fans | length > 0 }}"
+            then:
+              - service: fan.set_percentage
+                data:
+                  percentage: "{{ _pct }}"
+                target:
+                  entity_id: "{{ _fans }}"
 
 mode: single
