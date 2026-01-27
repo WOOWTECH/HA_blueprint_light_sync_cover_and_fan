@@ -1,0 +1,196 @@
+blueprint:
+  name: 燈光變化控制比例裝置
+  description: >
+    當燈光狀態或亮度變化時：
+      • 關燈 → 窗簾全關 & 風扇關閉  
+      • 調整亮度 → 窗簾 & 風扇同步對應比例  
+    支援時間／星期條件、Global Condition 與可選通知
+  domain: automation
+  author: WOOW TECH CO., LTD.
+
+  input:
+    # ─── 燈光設定 ─────────────────────────
+    light_settings:
+      name: 燈光實體 (可複選)
+      icon: mdi:lightbulb
+      collapsed: true
+      input:
+        light_entities:
+          name: 燈光實體
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                domain: light
+
+    # ─── 比例控制裝置 ───────────────────────
+    pct_settings:
+      name: 比例控制裝置 (可複選)
+      icon: mdi:percent
+      collapsed: true
+      input:
+        pct_entities:
+          name: 裝置清單
+          description: 支援 cover (窗簾) 或 fan (風扇) 的實體
+          default: []
+          selector:
+            entity:
+              multiple: true
+              filter:
+                domain:
+                  - cover
+                  - fan
+
+    # ─── 時間／星期 條件 (選填) ────────────
+    condition_time:
+      name: 執行時間 (選填)
+      icon: mdi:clock-time-five-outline
+      collapsed: true
+      input:
+        after_this_time:
+          name: 開始時間
+          default: "00:00:00"
+          selector: { time: {} }
+        before_this_time:
+          name: 結束時間
+          default: "23:59:59"
+          selector: { time: {} }
+        condition_weekday:
+          name: 生效星期
+          default: [mon, tue, wed, thu, fri, sat, sun]
+          selector:
+            select:
+              multiple: true
+              mode: list
+              options:
+                - { label: 週一, value: mon }
+                - { label: 週二, value: tue }
+                - { label: 週三, value: wed }
+                - { label: 週四, value: thu }
+                - { label: 週五, value: fri }
+                - { label: 週六, value: sat }
+                - { label: 週日, value: sun }
+
+    # ─── Global Conditions (選填) ──────────
+    global_conditions_settings:
+      name: Global Conditions (選填)
+      icon: mdi:earth
+      collapsed: true
+      input:
+        global_conditions:
+          name: 額外全域條件
+          default: []
+          selector: { condition: {} }
+
+    # ─── 通知設定 (選填) ──────────────────
+    notify_settings:
+      name: 通知設定 (選填)
+      icon: mdi:cellphone-message
+      collapsed: true
+      input:
+        send_notify:
+          name: 是否傳送通知
+          default: n
+          selector:
+            select:
+              options:
+                - { label: 是, value: y }
+                - { label: 否, value: n }
+        notify_title:
+          name: 通知標題 (留空自動產生)
+          default: ""
+          selector: { text: {} }
+        notify_message:
+          name: 通知內容 (留空自動產生，可寫 Jinja)
+          default: ""
+          selector: { text: {} }
+
+# ─── 變數 ────────────────────────────────
+variables:
+  _lights:      !input light_entities
+  _pcts:        !input pct_entities
+  _send_notify: !input send_notify
+  _title_in:    !input notify_title
+  _msg_in:      !input notify_message
+
+# ─── 觸發：燈光狀態變化 ──────────────────
+trigger:
+  - platform: state
+    entity_id: !input light_entities
+    id: light_changed
+
+# ─── 條件：時間／星期／Global ────────────
+condition:
+  - condition: time
+    after: !input after_this_time
+    before: !input before_this_time
+    weekday: !input condition_weekday
+  - condition: !input global_conditions
+
+# ─── 動作 ────────────────────────────────
+action:
+  # 1. 計算必要變數
+  - variables:
+      _light:      "{{ trigger.entity_id }}"
+      _name:       "{{ state_attr(_light, 'friendly_name') or _light }}"
+      _from:       "{{ trigger.from_state.state }}"
+      _to:         "{{ trigger.to_state.state }}"
+      # brightness 可能為 None → default(0, true) 強制回傳 0，再轉 int
+      _brightness: "{{ (trigger.to_state.attributes.brightness | default(0, true)) | int }}"
+      _pct:        "{{ (_brightness / 255 * 100) | round(0) }}"
+      _when:       "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      # 過濾出 cover.* 與 fan.* 清單
+      _covers:     "{{ _pcts | select('match','^cover\\.') | list }}"
+      _fans:       "{{ _pcts | select('match','^fan\\.')   | list }}"
+
+  # 2. 分支：關燈 → 全關；調整亮度 → 同步百分比
+  - choose:
+      - conditions:
+          - "{{ _to == 'off' }}"
+        sequence:
+          - service: cover.close_cover
+            target:
+              entity_id: "{{ _covers }}"
+          - service: fan.turn_off
+            target:
+              entity_id: "{{ _fans }}"
+
+      - conditions:
+          - "{{ _to == 'on' }}"
+        sequence:
+          - service: cover.set_cover_position
+            data:
+              position: "{{ _pct }}"
+            target:
+              entity_id: "{{ _covers }}"
+          - service: fan.set_percentage
+            data:
+              percentage: "{{ _pct }}"
+            target:
+              entity_id: "{{ _fans }}"
+
+  # 3. 可選通知
+  - if: "{{ _send_notify == 'y' }}"
+    then:
+      - variables:
+          _title: >
+            {{ _title_in | default('裝置同步通知 – ' ~ _name, true) }}
+          _message: >
+            {% if _msg_in %}
+              {{ _msg_in }}
+            {% else %}
+              燈光「{{ _name }}」於 {{ _when }} 由「{{ _from }}」→「{{ _to }}」，裝置同步至 {{ _pct }}%
+            {% endif %}
+
+      - service: persistent_notification.create
+        data:
+          title: "{{ _title }}"
+          message: "{{ _message }}"
+
+      - service: notify.notify
+        data:
+          title: "{{ _title }}"
+          message: "{{ _message }}"
+
+mode: single
