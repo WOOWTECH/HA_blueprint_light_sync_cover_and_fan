@@ -24,7 +24,7 @@ Home Assistant automation blueprint that automatically synchronizes cover positi
 
 1. Go to **Settings** > **Automations & Scenes** > **Blueprints**
 2. Click **Import Blueprint**
-3. Enter the blueprint URL (if provided)
+3. Enter the blueprint URL : https://github.com/WOOWTECH/HA_blueprint_light_sync_cover_and_fan/blob/main/light_sync_cover_and_fan.yaml
 
 ### Option 2: Manual Installation
 

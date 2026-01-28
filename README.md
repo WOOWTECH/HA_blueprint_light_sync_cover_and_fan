@@ -24,7 +24,7 @@ Home Assistant 自動化藍圖，當燈光狀態或亮度變化時，自動同�
 
 1. 前往 **設定** > **自動化與場景** > **藍圖**
 2. 點擊 **匯入藍圖**
-3. 輸入藍圖 URL（如有提供）
+3. 輸入藍圖 URL： https://github.com/WOOWTECH/HA_blueprint_light_sync_cover_and_fan/blob/main/light_sync_cover_and_fan.yaml
 
 ### 方式二：手動安裝
 
